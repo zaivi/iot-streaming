@@ -13,11 +13,14 @@ make test-pipeline  # Verify event-time results and both Grafana queries (requir
 
 Open the [Factory Telemetry dashboard](http://127.0.0.1:3000/d/factory-telemetry/factory-telemetry) after the first windows close. Sign in to Grafana as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. `make setup` creates that private file and adds the Flink writer password to an existing lab setup. See `.env.example` for host port overrides.
 
+Open [Kafka UI](http://127.0.0.1:8080) and select **iot-local → Topics → telemetry.raw → Messages** to inspect raw sensor events. You can also browse partitions and consumer groups. The UI is read-only and listens on localhost. Set `KAFKA_UI_PORT` in `.env` to change its host port. [Kafbat UI configuration](https://ui.docs.kafbat.io/configuration/misc-configuration-properties).
+
 The simulator publishes 150 readings per second across three factories. Flink groups readings by factory, machine, sensor type, and unit. It uses the `event_time` in each record, a two-second out-of-order watermark, and a five-second idle-partition timeout. Each closed window writes its count, average, minimum, and maximum to `telemetry.sensor_windows`. The integration fixture verifies that a reading reordered by one second counts toward its original window and a reading arriving after closure leaves that window unchanged.
 
 | Service | Pinned image | From your machine | From Compose services |
 | --- | --- | --- | --- |
 | Kafka | `apache/kafka:4.4.0` | `127.0.0.1:9092` | `kafka:29092` |
+| Kafka UI (Kafbat) | `ghcr.io/kafbat/kafka-ui:v1.5.1` | [Kafka UI](http://127.0.0.1:8080) | `kafka-ui:8080` |
 | Flink (Java 21) | `flink:2.3.1-scala_2.12-java21` | [Flink UI](http://127.0.0.1:8081) | `flink-jobmanager:8081` |
 | TimescaleDB (PostgreSQL 18) | `timescale/timescaledb:2.32.3-pg18` | `127.0.0.1:5433` | `timescaledb:5432` |
 | Grafana OSS | `grafana/grafana:13.4.0` | [Grafana UI](http://127.0.0.1:3000) | `grafana:3000` |

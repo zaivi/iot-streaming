@@ -10,6 +10,14 @@ for topic in telemetry.raw equipment.status production.metrics equipment.config 
 done
 printf 'Kafka topics are available\n'
 
+kafka_ui_topic=$(docker compose exec -T kafka-ui wget -qO- \
+    http://127.0.0.1:8080/api/clusters/iot-local/topics/telemetry.raw)
+if ! printf '%s\n' "$kafka_ui_topic" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"telemetry[.]raw"'; then
+    printf 'Kafka UI could not read the telemetry.raw topic\n' >&2
+    exit 1
+fi
+printf 'Kafka UI can read the telemetry.raw topic\n'
+
 overview=$(docker compose exec -T flink-taskmanager sh -ec '
     test -w /opt/flink/state/checkpoints
     test -w /opt/flink/state/savepoints

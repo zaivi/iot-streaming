@@ -1,0 +1,149 @@
+name: iot-streaming
+
+x-flink: &flink
+  image: &flink-image flink:2.3.1-scala_2.12-java21
+  volumes:
+    - flink-state:/opt/flink/state
+  environment:
+    FLINK_PROPERTIES: |
+      jobmanager.rpc.address: flink-jobmanager
+      jobmanager.memory.process.size: 1024m
+      taskmanager.memory.process.size: 1536m
+      taskmanager.numberOfTaskSlots: 2
+      execution.checkpointing.interval: 30s
+      execution.checkpointing.storage: filesystem
+      execution.checkpointing.dir: file:///opt/flink/state/checkpoints
+      execution.checkpointing.savepoint-dir: file:///opt/flink/state/savepoints
+      execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+
+services:
+  kafka:
+    image: &kafka-image apache/kafka:4.4.0
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    environment:
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://127.0.0.1:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 24
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: [CMD, /opt/kafka/bin/kafka-topics.sh, --bootstrap-server, kafka:29092, --list]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 15s
+
+  kafka-init:
+    image: *kafka-image
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: [/bin/sh, /usr/local/bin/init-topics.sh]
+    volumes:
+      - ./infrastructure/kafka/init-topics.sh:/usr/local/bin/init-topics.sh:ro
+
+  flink-state-init:
+    image: *flink-image
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /opt/flink/state/checkpoints /opt/flink/state/savepoints
+        chown flink:flink /opt/flink/state /opt/flink/state/checkpoints /opt/flink/state/savepoints
+    volumes:
+      - flink-state:/opt/flink/state
+
+  flink-jobmanager:
+    <<: *flink
+    command: jobmanager
+    depends_on:
+      flink-state-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${FLINK_PORT:-8081}:8081"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --output, /dev/null, http://127.0.0.1:8081/overview]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  flink-taskmanager:
+    <<: *flink
+    command: taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent http://flink-jobmanager:8081/overview
+          | grep -Eq '"taskmanagers"[[:space:]]*:[[:space:]]*[1-9]'
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  timescaledb:
+    image: timescale/timescaledb:2.32.3-pg18
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    environment:
+      POSTGRES_DB: iot
+      POSTGRES_USER: iot_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make setup or set POSTGRES_PASSWORD in .env}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Run make setup or set GRAFANA_DB_PASSWORD in .env}
+      TIMESCALEDB_TELEMETRY: "off"
+      TS_TUNE_MEMORY: 512MB
+      TS_TUNE_NUM_CPUS: 2
+    volumes:
+      - timescale-data:/var/lib/postgresql
+      - ./infrastructure/timescaledb/003-telemetry.sql:/docker-entrypoint-initdb.d/003-telemetry.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run make setup or set GRAFANA_ADMIN_PASSWORD in .env}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Run make setup or set GRAFANA_DB_PASSWORD in .env}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana/datasources/timescaledb.yaml:/etc/grafana/provisioning/datasources/timescaledb.yaml:ro
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:3000/api/health]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+volumes:
+  kafka-data:
+  flink-state:
+  timescale-data:
+  grafana-data:

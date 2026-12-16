@@ -1,0 +1,14 @@
+{
+  "event_id": "evt-00001234",
+  "factory_id": "factory-01",
+  "machine_id": "machine-05",
+  "sensor_id": "temp-01",
+  "sensor_type": "temperature",
+  "event_time": "2026-12-16T09:00:05Z",
+  "ingestion_time": "2026-12-16T09:00:08Z",
+  "value": 85.6,
+  "unit": "celsius",
+  "sequence_number": 1234,
+  "quality": "GOOD",
+  "schema_version": 1
+}

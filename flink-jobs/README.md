@@ -1,3 +1,3 @@
 # Flink jobs
 
-Use Java 21 and Flink 2.3.1 for the first DataStream job. Keep validation, windowed aggregation, enrichment, and anomaly detection as packages in one job while they share a deployment. Put job-specific tests next to the Java sources. Choose connector releases that explicitly support Flink 2.3 when adding the Kafka source and database sink.
+`TelemetryJob` reads `telemetry.raw` with Kafka connector `5.1.0-2.3` and aggregates 10-second event-time windows. `TimescaleSink` writes each result using the PostgreSQL JDBC driver. It reads its database password inside the TaskManager at runtime. `make pipeline` builds the Java 21 job in Docker and submits it to the Flink session cluster.

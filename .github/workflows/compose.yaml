@@ -1,4 +1,4 @@
-name: Compose smoke test
+name: Streaming pipeline integration
 
 on: [push, pull_request]
 
@@ -14,7 +14,8 @@ jobs:
         with:
           persist-credentials: false
       - run: make setup config
-      - run: make up
+      - run: make pipeline
       - run: make smoke
+      - run: make test-pipeline
       - if: failure()
-        run: docker compose logs --no-color --tail 100
+        run: docker compose --profile pipeline logs --no-color --tail 100

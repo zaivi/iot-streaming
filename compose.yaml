@@ -4,7 +4,7 @@ x-flink: &flink
   image: &flink-image flink:2.3.1-scala_2.12-java21
   volumes:
     - flink-state:/opt/flink/state
-  environment:
+  environment: &flink-environment
     FLINK_PROPERTIES: |
       jobmanager.rpc.address: flink-jobmanager
       jobmanager.memory.process.size: 1024m
@@ -89,6 +89,9 @@ services:
   flink-taskmanager:
     <<: *flink
     command: taskmanager
+    environment:
+      <<: *flink-environment
+      FLINK_DB_PASSWORD: ${FLINK_DB_PASSWORD:?Run make setup to set FLINK_DB_PASSWORD in .env}
     depends_on:
       flink-jobmanager:
         condition: service_healthy
@@ -103,7 +106,7 @@ services:
       retries: 20
 
   timescaledb:
-    image: timescale/timescaledb:2.32.3-pg18
+    image: &timescale-image timescale/timescaledb:2.32.3-pg18
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     environment:
@@ -123,11 +126,26 @@ services:
       timeout: 4s
       retries: 20
 
-  grafana:
-    image: grafana/grafana:13.4.0
+  timescale-migrate:
+    image: *timescale-image
     depends_on:
       timescaledb:
         condition: service_healthy
+    entrypoint: [psql, -X, --set, ON_ERROR_STOP=1, --file, /migrations/001-sensor-windows.sql]
+    environment:
+      PGHOST: timescaledb
+      PGDATABASE: iot
+      PGUSER: iot_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run make setup or set POSTGRES_PASSWORD in .env}
+      FLINK_DB_PASSWORD: ${FLINK_DB_PASSWORD:?Run make setup to set FLINK_DB_PASSWORD in .env}
+    volumes:
+      - ./infrastructure/timescaledb/migrations:/migrations:ro
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    depends_on:
+      timescale-migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     environment:
@@ -136,11 +154,34 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./infrastructure/monitoring/grafana/datasources/timescaledb.yaml:/etc/grafana/provisioning/datasources/timescaledb.yaml:ro
+      - ./infrastructure/monitoring/grafana/dashboards/telemetry.yaml:/etc/grafana/provisioning/dashboards/telemetry.yaml:ro
+      - ./serving/dashboards:/var/lib/grafana/dashboards:ro
     healthcheck:
       test: [CMD, wget, -q, --spider, http://127.0.0.1:3000/api/health]
       interval: 5s
       timeout: 4s
       retries: 20
+
+  flink-submit:
+    profiles: [pipeline]
+    build: ./flink-jobs
+    command: [/bin/sh, /opt/flink/submit-telemetry.sh]
+    environment: *flink-environment
+    depends_on:
+      timescale-migrate:
+        condition: service_completed_successfully
+      flink-taskmanager:
+        condition: service_healthy
+
+  sensor-simulator:
+    profiles: [pipeline]
+    build: ./producers/sensor_simulator
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      flink-submit:
+        condition: service_completed_successfully
+    restart: on-failure
 
 volumes:
   kafka-data:

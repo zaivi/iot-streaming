@@ -1,17 +1,19 @@
 # Industrial IoT Streaming Lab
 
-Practice event-time processing, stateful Flink jobs, and replay using simulated factory telemetry. The local stack provisions Kafka topics, a Flink cluster, a TimescaleDB database, and a Grafana data source.
+Practice event-time processing, stateful Flink jobs, and replay using simulated factory telemetry. The pipeline publishes Python-generated readings to Kafka, aggregates 10-second event-time windows in Java Flink, and stores the results in TimescaleDB for Grafana.
 
 ## Start the lab
 
 Use Docker Desktop or Docker Engine with the Docker Compose plugin, `make`, and `openssl`. Allow about 4 GB of memory for Docker and enough free Docker disk space for image extraction and Kafka history.
 
 ```sh
-make up      # Generate local credentials and wait for services to become healthy
-make smoke   # Check Kafka topics, Flink slots, TimescaleDB, and the Grafana connection
+make pipeline       # Build the simulator and Flink job, migrate the DB, and start streaming
+make test-pipeline  # Verify event-time results and both Grafana queries (requires Python 3)
 ```
 
-`make setup` creates a private `.env` with random passwords. See `.env.example` for the available host port overrides. Sign in to Grafana as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. The Grafana data source uses its own database role with read access to the `telemetry` schema.
+Open the [Factory Telemetry dashboard](http://127.0.0.1:3000/d/factory-telemetry/factory-telemetry) after the first windows close. Sign in to Grafana as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. `make setup` creates that private file and adds the Flink writer password to an existing lab setup. See `.env.example` for host port overrides.
+
+The simulator publishes 150 readings per second across three factories. Flink groups readings by factory, machine, sensor type, and unit. It uses the `event_time` in each record, a two-second out-of-order watermark, and a five-second idle-partition timeout. Each closed window writes its count, average, minimum, and maximum to `telemetry.sensor_windows`. The integration fixture verifies that a reading reordered by one second counts toward its original window and a reading arriving after closure leaves that window unchanged.
 
 | Service | Pinned image | From your machine | From Compose services |
 | --- | --- | --- | --- |
@@ -22,7 +24,7 @@ make smoke   # Check Kafka topics, Flink slots, TimescaleDB, and the Grafana con
 
 Core releases were checked on 2026-12-16. PostgreSQL 18 is the newest major available in the official TimescaleDB image for this release. [Kafka releases](https://kafka.apache.org/downloads/), [Flink releases](https://flink.apache.org/downloads/), [TimescaleDB image tags](https://hub.docker.com/r/timescale/timescaledb/tags), [Grafana OSS releases](https://grafana.com/grafana/download?edition=oss&platform=docker).
 
-`make logs` follows service logs. `make down` stops the stack and preserves the named data volumes. Database initialization and Grafana's initial admin password apply on first startup with fresh volumes. To rotate credentials on an existing stack, update the database role or Grafana account as well as `.env`.
+`make up` starts the infrastructure. `make smoke` checks service connectivity. `make logs` follows service logs, and `make down` stops the stack and preserves its named volumes. To deploy a changed job, cancel **Factory Telemetry Windows** from the Flink UI and run `make pipeline` again. The new job replays retained Kafka data. Database and Grafana admin passwords are initialized on first startup and can also be changed through their accounts.
 
 ## Repository layout
 
@@ -30,7 +32,7 @@ Core releases were checked on 2026-12-16. PostgreSQL 18 is the newest major avai
 .
 ├── compose.yaml               # Local service definitions and pinned images
 ├── Makefile                   # Setup, validation, startup, shutdown, and smoke checks
-├── .github/workflows/         # Compose smoke test on GitHub Actions
+├── .github/workflows/         # Pipeline integration test on GitHub Actions
 ├── infrastructure/           # Kafka topics, database bootstrap, Grafana provisioning
 ├── producers/                 # Python factory simulators and fault injection
 ├── schemas/                   # Shared event examples and data contracts
@@ -38,8 +40,8 @@ Core releases were checked on 2026-12-16. PostgreSQL 18 is the newest major avai
 ├── serving/                   # Dashboards and future API
 ├── replay/                    # Reproducible event replays and failure exercises
 ├── benchmarks/                # Load scenarios and measured results
-├── tests/integration/         # Infrastructure smoke tests
+├── tests/integration/         # Infrastructure and end-to-end checks
 └── docs/                      # Architecture and implementation milestones
 ```
 
-The first application milestone is a Python sensor simulator feeding `telemetry.raw`, a Java Flink job producing 10-second event-time aggregates, and Grafana reading those aggregates from TimescaleDB. The simulator, Flink job, sink tables, and dashboard are the next application work. See [architecture and milestones](docs/architecture.md) and the [sample telemetry event](schemas/examples/telemetry.raw.json).
+See [architecture and milestones](docs/architecture.md), the [sample telemetry event](schemas/examples/telemetry.raw.json), and [simulator options](producers/README.md).

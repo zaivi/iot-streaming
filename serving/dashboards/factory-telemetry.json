@@ -1,0 +1,49 @@
+{
+  "uid": "factory-telemetry",
+  "title": "Factory Telemetry",
+  "schemaVersion": 39,
+  "tags": ["iot", "flink"],
+  "timezone": "utc",
+  "refresh": "5s",
+  "time": {"from": "now-5m", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Average machine temperature per 10-second window",
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 11},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "fieldConfig": {"defaults": {"unit": "celsius", "custom": {"showPoints": "auto"}}, "overrides": []},
+      "options": {"legend": {"showLegend": false}, "tooltip": {"mode": "single"}},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, factory_id || '/' || machine_id AS metric, avg_value AS value FROM telemetry.sensor_windows WHERE $__timeFilter(window_start) AND sensor_type = 'temperature' AND unit = 'celsius' ORDER BY window_start"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Sensor readings per 10-second window",
+      "gridPos": {"x": 0, "y": 11, "w": 24, "h": 8},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "fieldConfig": {"defaults": {"decimals": 0}, "overrides": []},
+      "options": {"legend": {"showLegend": true, "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, sensor_type AS metric, sum(sample_count)::double precision AS value FROM telemetry.sensor_windows WHERE $__timeFilter(window_start) GROUP BY window_start, sensor_type ORDER BY window_start"
+        }
+      ]
+    }
+  ]
+}

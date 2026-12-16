@@ -26,6 +26,8 @@ Core releases were checked on 2026-12-16. PostgreSQL 18 is the newest major avai
 
 `make up` starts the infrastructure. `make smoke` checks service connectivity. `make logs` follows service logs, and `make down` stops the stack and preserves its named volumes. To deploy a changed job, cancel **Factory Telemetry Windows** from the Flink UI and run `make pipeline` again. The new job replays retained Kafka data. Database and Grafana admin passwords are initialized on first startup and can also be changed through their accounts.
 
+If Maven Central returns HTTP 429 during a local build, run `MAVEN_REPO_CENTRAL=https://maven-central.storage-download.googleapis.com/maven2 make pipeline`. GitHub Actions uses that Maven Central mirror for its builds. [Google Cloud Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror).
+
 ## Repository layout
 
 ```text

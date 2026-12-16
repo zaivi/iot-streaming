@@ -164,7 +164,10 @@ services:
 
   flink-submit:
     profiles: [pipeline]
-    build: ./flink-jobs
+    build:
+      context: ./flink-jobs
+      args:
+        MAVEN_REPO_CENTRAL: ${MAVEN_REPO_CENTRAL:-https://repo.maven.apache.org/maven2}
     command: [/bin/sh, /opt/flink/submit-telemetry.sh]
     environment: *flink-environment
     depends_on:

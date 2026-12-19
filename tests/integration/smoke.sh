@@ -43,6 +43,55 @@ if [ "$database_ready" != t ]; then
 fi
 printf 'TimescaleDB extension and telemetry schema are ready\n'
 
+clickhouse_ready=$(docker compose exec -T clickhouse sh -ec '
+    clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD"
+' <<'SQL'
+SELECT count() FROM system.tables WHERE database = 'iot'
+AND name IN ('telemetry_kafka', 'telemetry_records', 'ingest_telemetry',
+             'sensor_readings', 'rejected_readings');
+SQL
+)
+if [ "$clickhouse_ready" != 5 ]; then
+    printf 'ClickHouse telemetry schema is missing\n' >&2
+    exit 1
+fi
+printf 'ClickHouse Kafka consumer and analytics views are ready\n'
+
+monitoring_health=$(docker compose exec -T clickhouse-monitoring wget -qO- http://127.0.0.1:3000/api/healthz)
+if ! printf '%s\n' "$monitoring_health" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+    printf 'ClickHouse Monitoring could not connect to ClickHouse\n' >&2
+    exit 1
+fi
+printf 'ClickHouse Monitoring can connect to the lab database\n'
+
+monitoring_permissions=$(docker compose exec -T clickhouse sh -ec '
+    clickhouse-client --user monitoring_reader --password "$CLICKHOUSE_MONITORING_PASSWORD" --multiquery
+' <<'SQL'
+SELECT getSetting('readonly');
+CHECK GRANT INSERT ON iot.telemetry_records;
+CHECK GRANT SELECT ON iot.sensor_readings;
+SQL
+)
+if [ "$monitoring_permissions" != "$(printf '1\n0\n0')" ]; then
+    printf 'ClickHouse monitoring reader permissions are incorrect\n' >&2
+    exit 1
+fi
+
+for chart in memory-usage query-count disk-size; do
+    attempts=0
+    until chart_data=$(docker compose exec -T clickhouse-monitoring wget -qO- \
+        "http://127.0.0.1:3000/api/v1/charts/$chart?hostId=0&lastHours=1&timezone=UTC") &&
+        printf '%s\n' "$chart_data" | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 6 ]; then
+            printf 'ClickHouse Monitoring chart %s could not query system tables\n' "$chart" >&2
+            exit 1
+        fi
+        sleep 5
+    done
+done
+printf 'ClickHouse Monitoring can query memory, query history, and disks\n'
+
 datasource_status=$(docker compose exec -T grafana sh -ec '
     auth=$(printf "admin:%s" "$GF_SECURITY_ADMIN_PASSWORD" | base64 | tr -d "\n")
     wget -O- --header="Authorization: Basic $auth" \
@@ -53,3 +102,27 @@ if ! printf '%s\n' "$datasource_status" | grep -Eq '"status"[[:space:]]*:[[:spac
     exit 1
 fi
 printf 'Grafana can query TimescaleDB\n'
+
+reader_permissions=$(docker compose exec -T clickhouse sh -ec '
+    clickhouse-client --user grafana_reader --password "$GRAFANA_CLICKHOUSE_PASSWORD" --multiquery
+' <<'SQL'
+SELECT getSetting('readonly');
+CHECK GRANT INSERT ON iot.telemetry_records;
+CHECK GRANT SELECT ON iot.telemetry_kafka;
+SQL
+)
+if [ "$reader_permissions" != "$(printf '1\n0\n0')" ]; then
+    printf 'ClickHouse Grafana reader permissions are incorrect\n' >&2
+    exit 1
+fi
+
+clickhouse_datasource_status=$(docker compose exec -T grafana sh -ec '
+    auth=$(printf "admin:%s" "$GF_SECURITY_ADMIN_PASSWORD" | base64 | tr -d "\n")
+    wget -qO- --header="Authorization: Basic $auth" \
+        http://127.0.0.1:3000/api/datasources/uid/clickhouse/health
+')
+if ! printf '%s\n' "$clickhouse_datasource_status" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"OK"'; then
+    printf 'Grafana could not connect to the provisioned ClickHouse data source\n' >&2
+    exit 1
+fi
+printf 'Grafana can query ClickHouse with read-only access\n'

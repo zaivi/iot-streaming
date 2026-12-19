@@ -158,19 +158,87 @@ services:
     volumes:
       - ./infrastructure/timescaledb/migrations:/migrations:ro
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.78.119
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "127.0.0.1:${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
+    environment:
+      CLICKHOUSE_DB: iot
+      CLICKHOUSE_USER: iot_analyst
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run make setup to set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      GRAFANA_CLICKHOUSE_PASSWORD: ${GRAFANA_CLICKHOUSE_PASSWORD:?Run make setup to set GRAFANA_CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_MONITORING_PASSWORD: ${CLICKHOUSE_MONITORING_PASSWORD:?Run make setup to set CLICKHOUSE_MONITORING_PASSWORD in .env}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./infrastructure/clickhouse/001-telemetry.sql:/docker-entrypoint-initdb.d/001-telemetry.sql:ro
+      - ./infrastructure/clickhouse/kafka.xml:/etc/clickhouse-server/config.d/kafka.xml:ro
+      - ./infrastructure/clickhouse/grafana-reader.xml:/etc/clickhouse-server/users.d/grafana-reader.xml:ro
+      - ./infrastructure/clickhouse/monitoring-reader.xml:/etc/clickhouse-server/users.d/monitoring-reader.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD"
+          --query 'EXISTS TABLE iot.rejected_readings' | grep -qx 1
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 15s
+
+  clickhouse-monitoring:
+    # The linked repository's documented Docker image, pinned to the latest image digest.
+    image: ghcr.io/duyet/clickhouse-monitoring@sha256:84edfe8a67a8271ff17dba9107e6e7e55229e9a094dcaea9494ee9f587295dc4
+    # The pinned image bundles Nitro; its default command still names the old Next.js entry point.
+    command: [node, /app/server/index.mjs]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_MONITORING_PORT:-3001}:3000"
+    environment:
+      CLICKHOUSE_HOST: http://clickhouse:8123
+      CLICKHOUSE_USER: monitoring_reader
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_MONITORING_PASSWORD:?Run make setup to set CLICKHOUSE_MONITORING_PASSWORD in .env}
+      CLICKHOUSE_NAME: IoT ClickHouse
+      CLICKHOUSE_TZ: UTC
+      CLICKHOUSE_MAX_EXECUTION_TIME: 15
+      NEXT_QUERY_CACHE_TTL: 30
+      # The UI is localhost-only; enable the image's read-only browser mode.
+      CHM_CLERK_PUBLIC_READ: "true"
+    healthcheck:
+      test: [CMD-SHELL, 'wget -qO- http://127.0.0.1:3000/api/healthz | grep -q ''"ok":true''']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
   grafana:
     image: grafana/grafana:13.4.0
     depends_on:
       timescale-migrate:
         condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run make setup or set GRAFANA_ADMIN_PASSWORD in .env}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Run make setup or set GRAFANA_DB_PASSWORD in .env}
+      GRAFANA_CLICKHOUSE_PASSWORD: ${GRAFANA_CLICKHOUSE_PASSWORD:?Run make setup to set GRAFANA_CLICKHOUSE_PASSWORD in .env}
+      GF_PLUGINS_PREINSTALL_SYNC: grafana-clickhouse-datasource@4.25.0
     volumes:
       - grafana-data:/var/lib/grafana
       - ./infrastructure/monitoring/grafana/datasources/timescaledb.yaml:/etc/grafana/provisioning/datasources/timescaledb.yaml:ro
+      - ./infrastructure/monitoring/grafana/datasources/clickhouse.yaml:/etc/grafana/provisioning/datasources/clickhouse.yaml:ro
       - ./infrastructure/monitoring/grafana/dashboards/telemetry.yaml:/etc/grafana/provisioning/dashboards/telemetry.yaml:ro
       - ./serving/dashboards:/var/lib/grafana/dashboards:ro
     healthcheck:
@@ -178,6 +246,7 @@ services:
       interval: 5s
       timeout: 4s
       retries: 20
+      start_period: 30s
 
   flink-submit:
     profiles: [pipeline]
@@ -208,3 +277,4 @@ volumes:
   flink-state:
   timescale-data:
   grafana-data:
+  clickhouse-data:

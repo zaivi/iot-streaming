@@ -1,4 +1,4 @@
-.PHONY: setup config up down logs smoke pipeline test-pipeline
+.PHONY: setup config up down logs smoke pipeline test-pipeline analytics
 
 setup:
 	sh scripts/setup-env.sh
@@ -23,3 +23,6 @@ pipeline: setup
 
 test-pipeline:
 	python3 tests/integration/pipeline.py
+
+analytics:
+	docker compose exec -T clickhouse sh -ec 'exec clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --multiquery --format PrettyCompact' < serving/analytics/telemetry.sql

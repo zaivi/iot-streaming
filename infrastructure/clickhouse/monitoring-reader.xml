@@ -1,0 +1,63 @@
+<clickhouse>
+    <profiles>
+        <monitoring_readonly>
+            <readonly>1</readonly>
+            <max_execution_time>15</max_execution_time>
+            <constraints>
+                <max_execution_time>
+                    <min>1</min>
+                    <max>30</max>
+                    <changeable_in_readonly/>
+                </max_execution_time>
+                <session_timezone>
+                    <changeable_in_readonly/>
+                </session_timezone>
+            </constraints>
+        </monitoring_readonly>
+    </profiles>
+    <users>
+        <monitoring_reader>
+            <password from_env="CLICKHOUSE_MONITORING_PASSWORD"/>
+            <networks>
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+                <host>clickhouse-monitoring</host>
+            </networks>
+            <profile>monitoring_readonly</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT SELECT ON system.query_log*</query>
+                <query>GRANT SELECT ON system.query_thread_log*</query>
+                <query>GRANT SELECT ON system.metric_log*</query>
+                <query>GRANT SELECT ON system.asynchronous_metric_log*</query>
+                <query>GRANT SELECT ON system.part_log*</query>
+                <query>GRANT SELECT ON system.error_log*</query>
+                <query>GRANT SELECT ON system.metrics</query>
+                <query>GRANT SELECT ON system.asynchronous_metrics</query>
+                <query>GRANT SELECT ON system.events</query>
+                <query>GRANT SELECT ON system.errors</query>
+                <query>GRANT SELECT ON system.processes</query>
+                <query>GRANT SELECT ON system.merges</query>
+                <query>GRANT SELECT ON system.mutations</query>
+                <query>GRANT SELECT ON system.parts</query>
+                <query>GRANT SELECT ON system.parts_columns</query>
+                <query>GRANT SELECT ON system.detached_parts</query>
+                <query>GRANT SELECT ON system.projection_parts</query>
+                <query>GRANT SELECT ON system.tables</query>
+                <query>GRANT SELECT ON system.columns</query>
+                <query>GRANT SELECT ON system.databases</query>
+                <query>GRANT SELECT ON system.data_skipping_indices</query>
+                <query>GRANT SELECT ON system.disks</query>
+                <query>GRANT SELECT ON system.storage_policies</query>
+                <query>GRANT SELECT ON system.settings</query>
+                <query>GRANT SELECT ON system.merge_tree_settings</query>
+                <query>GRANT SELECT ON system.kafka_consumers</query>
+                <query>GRANT SELECT ON system.clusters</query>
+                <query>GRANT SELECT ON system.replicas</query>
+                <query>GRANT SELECT ON system.replication_queue</query>
+                <query>GRANT SELECT ON system.distributed_ddl_queue</query>
+                <query>GRANT SHOW ON iot.*</query>
+            </grants>
+        </monitoring_reader>
+    </users>
+</clickhouse>

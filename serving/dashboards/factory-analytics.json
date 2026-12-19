@@ -1,0 +1,790 @@
+{
+  "uid": "factory-analytics",
+  "title": "Factory Analytics",
+  "description": "Raw IoT telemetry analytics from ClickHouse. Use the time range, factory, machine and sensor type to explore fleet health, consumption and stream quality.",
+  "schemaVersion": 39,
+  "tags": [
+    "iot",
+    "clickhouse",
+    "olap"
+  ],
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "factory",
+        "label": "Factory",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT factory_id FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) ORDER BY factory_id",
+        "definition": "SELECT DISTINCT factory_id FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) ORDER BY factory_id",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "machine",
+        "label": "Machine",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT machine_id FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) ORDER BY machine_id",
+        "definition": "SELECT DISTINCT machine_id FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) ORDER BY machine_id",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "sensor",
+        "label": "Drill-down sensor",
+        "type": "custom",
+        "query": "temperature,vibration,pressure,flow,power",
+        "current": {
+          "text": "temperature",
+          "value": "temperature"
+        },
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "text": "temperature",
+            "value": "temperature",
+            "selected": true
+          },
+          {
+            "text": "vibration",
+            "value": "vibration",
+            "selected": false
+          },
+          {
+            "text": "pressure",
+            "value": "pressure",
+            "selected": false
+          },
+          {
+            "text": "flow",
+            "value": "flow",
+            "selected": false
+          },
+          {
+            "text": "power",
+            "value": "power",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Validated readings",
+      "description": "Logical Kafka records in the selected range and scope. Redeliveries of the same Kafka record are reconciled.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT count() AS readings FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine)"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Machines reporting",
+      "description": "Distinct factory and machine pairs with at least one validated reading in the selected range.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT uniqExact(tuple(factory_id, machine_id)) AS machines FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine)"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "P95 producer delay",
+      "description": "Approximate 95th percentile of ingestion_time minus event_time. Flink lateness depends on its watermark and window closure.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT quantileTDigestOrNull(0.95)(dateDiff('millisecond', event_time, ingestion_time)) AS delay FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Estimated energy",
+      "description": "Good power readings only. Assumes the simulator's default one-second sampling cadence and estimates energy over observed samples.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT sum(value) / 3600 AS estimated_kwh FROM iot.sensor_readings WHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = 'power' AND unit = 'kilowatts' AND quality = 'GOOD'"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Factory temperature trends",
+      "description": "Average and approximate P95 temperature per factory in each time bucket. Only GOOD readings in Celsius are included.",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(event_time) AS time, factory_id,\n    avg(value) AS average, quantileTDigest(0.95)(value) AS p95\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = 'temperature' AND unit = 'celsius' AND quality = 'GOOD'\nGROUP BY time, factory_id ORDER BY time, factory_id"
+        }
+      ],
+      "interval": "10s",
+      "maxDataPoints": 300
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Machines with highest vibration",
+      "description": "Top 15 sensor series by P95 vibration. The 3.5 mm/s limit is illustrative; actual limits depend on equipment configuration.",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "samples"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: mm/s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stddev"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: mm/s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "above_limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT concat(factory_id, '/', machine_id, '/', sensor_id) AS sensor,\n    count() AS samples, round(quantileTDigest(0.95)(value), 2) AS p95,\n    round(stddevPop(value), 2) AS stddev,\n    round(100.0 * countIf(value > 3.5) / count(), 2) AS above_limit\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = 'vibration' AND unit = 'mm_per_second' AND quality = 'GOOD'\nGROUP BY factory_id, machine_id, sensor_id ORDER BY p95 DESC LIMIT 15"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Sensor drill-down",
+      "description": "Average by individual sensor series. Select a factory, machine and sensor type to focus the chart. Units are included in the series names.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 14,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(event_time) AS time,\n    concat(factory_id, '/', machine_id, '/', sensor_id, ' (', unit, ')') AS sensor,\n    avg(value) AS average\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = ${sensor:singlequote} AND quality = 'GOOD'\nGROUP BY time, sensor ORDER BY time, sensor"
+        }
+      ],
+      "interval": "10s",
+      "maxDataPoints": 300
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Sensor range and sample count",
+      "description": "Minimum, maximum, average and observed sample count by sensor over the selected range.",
+      "gridPos": {
+        "x": 14,
+        "y": 14,
+        "w": 10,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "samples"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT concat(factory_id, '/', machine_id, '/', sensor_id) AS sensor, unit,\n    count() AS samples, round(avg(value), 2) AS average,\n    round(min(value), 2) AS minimum, round(max(value), 2) AS maximum\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = ${sensor:singlequote} AND quality = 'GOOD'\nGROUP BY factory_id, machine_id, sensor_id, unit\nORDER BY sensor, unit"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Top machines by estimated energy",
+      "description": "Top 12 machines by estimated kWh over the selected time range. Assumes one power reading per second, as in the default simulator.",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "auto",
+        "groupWidth": 0.8,
+        "barWidth": 0.8,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT concat(factory_id, '/', machine_id) AS machine,\n    sum(value) / 3600 AS estimated_kwh\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine) AND sensor_type = 'power' AND unit = 'kilowatts' AND quality = 'GOOD'\nGROUP BY factory_id, machine_id ORDER BY estimated_kwh DESC LIMIT 12"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Producer delay by factory",
+      "description": "Approximate P95 event-to-ingestion delay in each time bucket. Large positive values indicate stale producer readings.",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(event_time) AS time, factory_id,\n    quantileTDigest(0.95)(dateDiff('millisecond', event_time, ingestion_time)) AS p95_delay\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine)\nGROUP BY time, factory_id ORDER BY time, factory_id"
+        }
+      ],
+      "interval": "10s",
+      "maxDataPoints": 300
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Data quality by factory",
+      "description": "Repeated event IDs on distinct Kafka records, quality flags other than GOOD, and readings with producer delay above two seconds.",
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT factory_id, count() AS records,\n    count() - uniqExact(event_id) AS repeated_ids,\n    countIf(quality != 'GOOD') AS non_good,\n    countIf(dateDiff('millisecond', event_time, ingestion_time) > 2000) AS delayed\nFROM iot.sensor_readings\nWHERE $__timeFilter_ms(event_time) AND $__conditionalAll(factory_id IN (${factory:singlequote}), $factory) AND $__conditionalAll(machine_id IN (${machine:singlequote}), $machine)\nGROUP BY factory_id ORDER BY factory_id"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Ingestion rejections (all factories)",
+      "description": "Rejected records grouped by reason and filtered by Kafka message time; invalid events may lack factory or machine identifiers.",
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "pluginVersion": "4.25.0",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT validation_error AS reason, count() AS rejected\nFROM iot.rejected_readings\nWHERE $__timeFilter_ms(kafka_time)\nGROUP BY reason ORDER BY rejected DESC"
+        }
+      ]
+    }
+  ]
+}
